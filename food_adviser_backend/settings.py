@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'rest_framework_simplejwt',
     'recommandations',
+    'get_recipes',
 ]
 
 REST_FRAMEWORK = {

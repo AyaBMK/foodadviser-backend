@@ -119,4 +119,3 @@ class RecipeRecommendationView(APIView):
 
 
         return Response({"recommended_recipes": recommended_recipes}, status=status.HTTP_200_OK)
-
