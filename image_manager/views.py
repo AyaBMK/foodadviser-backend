@@ -1,26 +1,22 @@
-from django.shortcuts import render
+# views.py
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from .models import UploadedImage
-from .services.yolo import detect_ingredients_yolo, detect_ingredients_openai
-import os
+from .services.yolo import detect_ingredients_openai
 
 @csrf_exempt
 def upload_image(request):
     if request.method == 'POST' and request.FILES.get('image'):
-        image = request.FILES['image']
-
-        uploaded_image = UploadedImage.objects.create(image=image)
-
-        image_path = uploaded_image.image.path
+        uploaded = UploadedImage.objects.create(image=request.FILES['image'])
+        image_path = uploaded.image.path
 
         try:
-            # detected_objects = detect_ingredients_yolo(image_path)
-            detected_objects = detect_ingredients_openai(image_path)
-            print("avant de retourner : ", detected_objects)
-            return JsonResponse({'message': 'Image uploaded successfully!', 'detected_objects': detected_objects}, status=200)
+            ingredients = detect_ingredients_openai(image_path)  # ex: [{"name":"tomatoes"}, ...]
+            return JsonResponse({
+                "ok": True,
+                "ingredients": ingredients
+            }, status=200)
         except Exception as e:
-            print("Erreur : ", str(e))
-            return JsonResponse({'error': f'Erreur lors de la détection des objets : {str(e)}'}, status=500)
+            return JsonResponse({"ok": False, "error": str(e)}, status=500)
 
-    return JsonResponse({'error': 'Invalid request'}, status=400)
+    return JsonResponse({"ok": False, "error": "Invalid request"}, status=400)

@@ -8,22 +8,27 @@ from django.shortcuts import get_object_or_404
 import openai
 import os
 import requests
+from rest_framework_simplejwt.authentication import JWTAuthentication
 
-openai.api_key = os.getenv("OPENAI_API_KEY_E")
-print("OpenAI API key", openai.api_key)
+openai.api_key = os.getenv("OPENAI_API_KEY")
 class RecipeView(APIView):
-    permission_classes = [IsAuthenticated] 
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
 
-    def post(self, request, recipe_title):
-        
-        _, created = UserRecipeViews.objects.get_or_create(user=request.user, recipe_title=recipe_title)
-        
+    def post(self, request):
+        recipe_title = request.data.get("recipe_title")
+        if not recipe_title:
+            return Response({"detail": "recipe_title is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        _, created = UserRecipeViews.objects.get_or_create(
+            user=request.user, recipe_title=recipe_title
+        )
         if created:
             return Response({"message": f"Recette {recipe_title} vue avec succès !"}, status=status.HTTP_201_CREATED)
-        else:
-            return Response({"message": f"Vous avez déjà vu cette recette."}, status=status.HTTP_200_OK)
+        return Response({"message": "Vous avez déjà vu cette recette."}, status=status.HTTP_200_OK)
         
 class UserViewedRecipesView(APIView):
+    authentication_classes = [JWTAuthentication]  
     permission_classes = [IsAuthenticated]  
 
     def get(self, request):
@@ -40,9 +45,12 @@ class UserViewedRecipesView(APIView):
 
 
 class RecipeRecommendationView(APIView):
+    authentication_classes = [JWTAuthentication]   
     permission_classes = [IsAuthenticated]
 
+
     def post(self, request):
+        
         viewed_recipes = UserRecipeViews.objects.filter(user=request.user)
         titles = [view.recipe_title for view in viewed_recipes]
 
@@ -79,8 +87,8 @@ class RecipeRecommendationView(APIView):
             if "." in title and title.split(".")[1].strip()
         ]
         
-        api_key_spoonacular = os.getenv("API_KEY_C")
-        api_key_spoonacular1 = os.getenv("API_KEY_D")
+        api_key_spoonacular = os.getenv("SPOONACULAR_API_KEY_E")
+        api_key_spoonacular1 = os.getenv("SPOONACULAR_API_KEY_F")
         spoonacular_search_url = "https://api.spoonacular.com/recipes/complexSearch"
         spoonacular_details_url = "https://api.spoonacular.com/recipes/{id}/information"
         recommended_recipes = []

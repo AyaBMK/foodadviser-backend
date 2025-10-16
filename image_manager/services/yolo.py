@@ -1,89 +1,172 @@
 from ultralytics import YOLO
 import cv2
-import numpy as np
-import base64
-import openai 
-import json 
-import os
+from openai import OpenAI
+from PIL import Image
+import io, base64, json, re
 
-model = YOLO('yolov8n.pt')
+# Chargement YOLO une seule fois
+model = YOLO("yolov8n.pt")
 
-def detect_ingredients_yolo(image_path):
+# Client OpenAI (lit OPENAI_API_KEY)
+client = OpenAI()
+
+# ---------- Détection locale (YOLO) ----------
+def detect_ingredients_yolo(image_path: str, conf_min: float = 0.35):
     """
-    Effectue la détection d'objets sur une image donnée et formate les résultats.
-    Args:
-        image_path (str): Chemin de l'image.
-    Returns:
-        list: Liste unique des objets détectés.
+    Détection d'objets avec YOLO -> liste unique triée de labels.
+    conf_min: score de confiance minimal pour filtrer le bruit.
     """
-    
     image = cv2.imread(image_path)
     if image is None:
-        raise FileNotFoundError(f"Image non trouvée au chemin : {image_path}")
+        raise FileNotFoundError(f"Image non trouvée : {image_path}")
 
     results = model(image)
+    names = results[0].names
+    detected = []
 
-    detected_objects = []
-    for r in results[0].boxes.data:  
-        _, _, _, _, confidence, class_id = r.cpu().numpy()
-        label = results[0].names[int(class_id)]  
+    for r in results[0].boxes.data:
+        # x1, y1, x2, y2, conf, cls
+        _, _, _, _, conf, cls_id = r.cpu().numpy()
+        if conf >= conf_min:
+            label = names[int(cls_id)]
+            detected.append(label)
 
-        detected_objects.append({"name": label})
+    return sorted(set(detected))
 
-    unique_detected_objects = list({obj["name"]: obj for obj in detected_objects}.values())
 
-    return unique_detected_objects 
+# ---------- Utils ----------
+try:
+    RESAMPLE = Image.Resampling.LANCZOS  # Pillow ≥ 9.1
+except AttributeError:
+    RESAMPLE = Image.LANCZOS
 
-# Getting the base64 string
-def encode_image(image_path):
-    with open(image_path, "rb") as image_file:
-        return base64.b64encode(image_file.read()).decode("utf-8")
-    
+def _compress_image_to_jpeg_bytes(image_path: str, max_dim: int = 1024, quality: int = 85):
+    """
+    Redimensionne proportionnellement et compresse en JPEG.
+    Retourne (bytes, mime_type).
+    """
+    img = Image.open(image_path).convert("RGB")
+    w, h = img.size
+    scale = min(1.0, max_dim / max(w, h))
+    if scale < 1.0:
+        img = img.resize((int(w * scale), int(h * scale)), RESAMPLE)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=quality, optimize=True)
+    return buf.getvalue(), "image/jpeg"
 
-def detect_ingredients_openai(image_path):
-    openai.api_key = os.getenv("OPENAI_API_KEY_IMG")
-    print(openai.api_key)
-    print("Entréé")
-    base64_image = encode_image(image_path)
+def _extract_json_block(text: str) -> dict:
+    """
+    Extrait le premier objet JSON dans un texte, même s'il y a du blabla autour.
+    """
+    # 1) Bloc ```json ... ```
+    m = re.search(r"```json\s*(\{.*?\})\s*```", text, flags=re.DOTALL)
+    if m:
+        return json.loads(m.group(1))
+    # 2) Premier objet {...} équilibré
+    stack = 0; start = -1
+    for i, ch in enumerate(text):
+        if ch == "{":
+            if stack == 0:
+                start = i
+            stack += 1
+        elif ch == "}":
+            if stack > 0:
+                stack -= 1
+                if stack == 0 and start != -1:
+                    return json.loads(text[start:i+1])
+    # 3) Ultime essai : tout le texte
+    return json.loads(text)
 
-    response = openai.chat.completions.create(
-        model="gpt-4o-mini",
-        messages=[
-            {
-                "role": "user",
-                "content": f"""
-                    You will analyze the image and return only the ingredients in JSON format.
-                    The JSON should follow this structure:
-                    {{
-                        "ingredients": [
-                            {{"name": "ingredient_name"}}
-                        ]
-                    }}
-                    Do not add any text or explanation outside this JSON structure.
 
-                    Here is the image:
-                    ![image](data:image/jpeg;base64,{base64_image})
-                """
-                        }
-                    ],
+# ---------- Détection via OpenAI (Vision) ----------
+def detect_ingredients_openai(image_path: str):
+    """
+    Analyse l'image avec GPT-4o-mini (Vision) et renvoie une liste de dicts :
+    [{"name": "ingredient"}]
+    Compatible avec SDK ne supportant PAS 'response_format'.
+    """
+    # 1) Préparer l'image en data URI
+    img_bytes, mime = _compress_image_to_jpeg_bytes(image_path, max_dim=1024, quality=85)
+    b64 = base64.b64encode(img_bytes).decode("utf-8")
+    data_uri = f"data:{mime};base64,{b64}"
+
+    # 2) Prompt
+    prompt = (
+        "Analyze the image and return ONLY a JSON object with this exact structure:\n"
+        '{ "ingredients": [ {"name": "ingredient_name"} ] }\n'
+        "No extra text, no explanations."
     )
 
-
-    response_content = response.choices[0].message.content
-    print(response_content)
+    # 3) Appel OpenAI : essayer Responses API (sans response_format), puis fallback Chat Completions
+    data = None
+    # --- Tentative A : Responses API (SDK récent mais sans response_format) ---
     try:
-        cleaned_content = response_content.strip("```json").strip("```").strip()
-        response_json = json.loads(cleaned_content)
-    except json.JSONDecodeError as e:
-        print("Erreur de parsing JSON :", str(e))
-        print("Contenu à parser :", response_content)
-        raise ValueError("La réponse de l'API n'est pas au format JSON valide.")
- 
-    if isinstance(response_json, dict) and "ingredients" in response_json:
-        ingredients = response_json["ingredients"]
-        if not isinstance(ingredients, list):
-            raise ValueError("La clé 'ingredients' ne contient pas une liste.")
-        return json.dumps(ingredients, indent=4)
-    else:
-        print("Structure inattendue :", response_json)
-        raise ValueError("La réponse JSON ne contient pas la clé 'ingredients'.")
+        resp = client.responses.create(
+            model="gpt-4o-mini",
+            input=[{
+                "role": "user",
+                "content": [
+                    {"type": "input_text", "text": prompt},
+                    # IMPORTANT : image_url doit être une STRING (URL ou data URI)
+                    {"type": "input_image", "image_url": data_uri}
+                ]
+            }],
+            timeout=30
+        )
+        # Certains SDK exposent output_text, sinon on remonte au champ content
+        text = getattr(resp, "output_text", None)
+        if not text:
+            # structure alternative: resp.output[0].content[0].text
+            try:
+                text = resp.output[0].content[0].text
+            except Exception:
+                text = str(resp)
+        data = _extract_json_block(text)
+
+    except TypeError:
+        # Certains vieux SDK lèvent TypeError sur la signature 'responses.create'
+        pass
+    except AttributeError:
+        # Très vieux SDK qui n'a pas 'responses'
+        pass
+    except Exception as e:
+        # Si autre erreur, on tentera le fallback ensuite
+        last_error = e
+
+    # --- Tentative B : Chat Completions (fallback universel) ---
+    if data is None:
+        resp = client.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=[{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {"type": "image_url", "image_url": {"url": data_uri}}
+                ]
+            }],
+            timeout=30
+        )
+        # Essayer un JSON direct
+        content = resp.choices[0].message.content
+        try:
+            data = json.loads(content)
+        except Exception:
+            data = _extract_json_block(content)
+
+    # 4) Validation et nettoyage
+    ingredients = data.get("ingredients", [])
+    if not isinstance(ingredients, list):
+        raise ValueError("La clé 'ingredients' doit être une liste.")
+
+    cleaned, seen = [], set()
+    for item in ingredients:
+        name = (item.get("name") if isinstance(item, dict) else str(item)).strip()
+        if not name:
+            continue
+        key = name.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append({"name": name})
+
+    return cleaned
