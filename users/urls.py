@@ -11,5 +11,5 @@ urlpatterns = [
     path('token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path("register/", RegisterView.as_view(), name="register"),
     path("token/verify/", TokenVerifyView.as_view(), name="token_verify"), 
-    path("me", me, name="me"), 
+    path("me/", me, name="me"), 
 ]
