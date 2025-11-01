@@ -130,16 +130,30 @@ def get_recipe_from_spoon(recipe_id):
     )
     try:
         r = requests.get(url, timeout=40)
+
         if r.status_code == 200:
             return JsonResponse(r.json(), safe=False)
+
+        # ⬇️  NEW : recette inexistante côté Spoonacular -> 404 côté backend
+        if r.status_code == 404:
+            return JsonResponse({"error": "Recette non trouvée"}, status=404)
+
+        # quota dépassé
         if r.status_code == 402:
             return JsonResponse({"error": "Daily points limit reached."}, status=402)
-        return JsonResponse({"error": "Unable to fetch recipe data from API"}, status=500)
+
+        # autres erreurs Spoonacular -> 502 (mauvaise passerelle) plutôt que 500
+        return JsonResponse(
+            {"error": "Unable to fetch recipe data from API", "code": r.status_code},
+            status=502,
+        )
+
     except Exception:
         return JsonResponse(
             {"error": "Unexpected error occurred while fetching data from API"},
             status=500,
         )
+
 
 
 def get_recipes_list(request):

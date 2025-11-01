@@ -1,0 +1,6 @@
+projectKey=foodadviser-back
+serverUrl=http://localhost:9000
+serverVersion=25.10.0.114319
+dashboardUrl=http://localhost:9000/dashboard?id=foodadviser-back
+ceTaskId=f05a2da3-bb62-4f26-aeab-a4416e72984c
+ceTaskUrl=http://localhost:9000/api/ce/task?id=f05a2da3-bb62-4f26-aeab-a4416e72984c
