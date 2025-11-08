@@ -1,37 +1,50 @@
-from ultralytics import YOLO
-import cv2
-from openai import OpenAI
-from PIL import Image
+try:
+    from ultralytics import YOLO
+except Exception:
+    YOLO = None
+try:
+    import cv2  # facultatif
+except Exception:
+    cv2 = None
+    
 import io, base64, json, re
+from PIL import Image
+from openai import OpenAI
 
 # Chargement YOLO une seule fois
-model = YOLO("yolov8n.pt")
+if YOLO is not None:
+    try:
+        model = YOLO("yolov8n.pt")
+    except Exception:
+        model = None
+else:
+    model = None
 
 # Client OpenAI (lit OPENAI_API_KEY)
 client = OpenAI()
 
 # ---------- Détection locale (YOLO) ----------
-def detect_ingredients_yolo(image_path: str, conf_min: float = 0.35):
-    """
-    Détection d'objets avec YOLO -> liste unique triée de labels.
-    conf_min: score de confiance minimal pour filtrer le bruit.
-    """
-    image = cv2.imread(image_path)
-    if image is None:
-        raise FileNotFoundError(f"Image non trouvée : {image_path}")
+# def detect_ingredients_yolo(image_path: str, conf_min: float = 0.35):
+#     """
+#     Détection d'objets avec YOLO -> liste unique triée de labels.
+#     conf_min: score de confiance minimal pour filtrer le bruit.
+#     """
+#     image = cv2.imread(image_path)
+#     if image is None:
+#         raise FileNotFoundError(f"Image non trouvée : {image_path}")
 
-    results = model(image)
-    names = results[0].names
-    detected = []
+#     results = model(image)
+#     names = results[0].names
+#     detected = []
 
-    for r in results[0].boxes.data:
-        # x1, y1, x2, y2, conf, cls
-        _, _, _, _, conf, cls_id = r.cpu().numpy()
-        if conf >= conf_min:
-            label = names[int(cls_id)]
-            detected.append(label)
+#     for r in results[0].boxes.data:
+#         # x1, y1, x2, y2, conf, cls
+#         _, _, _, _, conf, cls_id = r.cpu().numpy()
+#         if conf >= conf_min:
+#             label = names[int(cls_id)]
+#             detected.append(label)
 
-    return sorted(set(detected))
+#     return sorted(set(detected))
 
 
 # ---------- Utils ----------
