@@ -12,7 +12,7 @@ from urllib.parse import unquote_plus
 import re
 
 load_dotenv()
-api_key = os.getenv("SPOONACULAR_API_KEY_M")
+api_key = os.getenv("SPOONACULAR_API_KEY_A")
 
 
 def _safe_steps(value):

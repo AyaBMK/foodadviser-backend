@@ -87,8 +87,8 @@ class RecipeRecommendationView(APIView):
             if "." in title and title.split(".")[1].strip()
         ]
         
-        api_key_spoonacular = os.getenv("SPOONACULAR_API_KEY_E")
-        api_key_spoonacular1 = os.getenv("SPOONACULAR_API_KEY_F")
+        api_key_spoonacular = os.getenv("SPOONACULAR_API_KEY_B")
+        api_key_spoonacular1 = os.getenv("SPOONACULAR_API_KEY_C")
         spoonacular_search_url = "https://api.spoonacular.com/recipes/complexSearch"
         spoonacular_details_url = "https://api.spoonacular.com/recipes/{id}/information"
         recommended_recipes = []

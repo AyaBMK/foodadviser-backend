@@ -17,7 +17,7 @@ def get_ingredient_byid(request:HttpRequest, ingredient_id):
         ingredient= Ingredient.objects.get(id_ingredient=ingredient_id)
         ingredient_data = {
             "name": ingredient.name, 
-            "image": ingredient.image_url, 
+            "image_url": ingredient.image_url, 
             "id_ingredient": ingredient.id_ingredient
         }
         print(ingredient)
